@@ -23,7 +23,8 @@ program l1
   call enter_words('true false const array byte ')
   call enter_words('get_byte put_byte put_error_byte stop ')
   call read_tokens()
-  call begin_program(w_byte, t_number)
+  call begin_program(w_byte, 0)                  ! main has no result
+  truth = t_number
   call host_functions(w_get_byte)
   call declarations()
   do i = 1, names                                ! now all functions are known
@@ -230,16 +231,16 @@ contains
       call out_check('jump_less_equal t1 t2 c')
       call out_line('copy t4 t0')
       call out_line('remainder t0 t1')
-      call out_line('copy t2 t0')                ! 1 divisor more if it is negative
+      call out_line('copy t2 t0')                ! -1 if it is negative, otherwise 0
       call out_line('set t3 3f')
       call out_line('shift_right_signed t2 t3')
-      call out_line('and t2 t1')
-      call out_line('add t0 t2')
       if (c == ichar('/')) then
-        call out_line('subtract t4 t0')
+        call out_line('divide t4 t1')
         call out_line('copy t0 t4')
-        call out_line('divide t0 t1')
+      else
+        call out_line('and t2 t1')
       end if
+      call out_line('add t0 t2')
     else if (c == ichar('>') .and. d == c) then
       call out_check('jump_outside_number t1 40 c')
       call out_line('shift_right t0 t1')

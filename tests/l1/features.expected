@@ -2,6 +2,7 @@ sum 371
 floor -4
 rest 2
 whole -2
+smallest -9223372036854776
 whole rest 0
 shifts 4
 without sign 15

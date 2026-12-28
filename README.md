@@ -1,27 +1,35 @@
 # luaseed
 
-A Lua compiler in Lua that builds itself from a few bytes, without C. This repository holds the plan, no code yet.
+A Lua that builds itself from a few bytes, without C.
 
 | Step | Written in | Translates | State |
 |---|---|---|---|
 | [fortseed](https://github.com/lazy-fortran/fortseed): seed, A1, A2, F0 | bytes, assembly | the Fortran of F0 | runs on three processors |
-| L1 | Fortran of F0 | the Lua of L2 | after C1 and G1 |
-| L2 | Lua | a subset of Lua, itself | after L1 is planned |
-| L3 … | Lua | all of Lua | open |
+| L1, [l1.f90](l1.f90) | Fortran of F0 | the Lua of `l2.lua` | runs, builds L2 |
+| L2, [l2.lua](l2.lua) | Lua, 1,250 lines | a subset of Lua, itself | runs, translates itself |
+| `lua`, the third step | the Lua of L2 | all of Lua 5.5 | in work |
 
-The usual Lua is written in C, 141,400 tokens. It can be built through [cseed](https://github.com/lazy-fortran/cseed). The aim here is a Lua without C, which nobody else has to provide: the last stage is our own.
+The usual Lua is written in C. [cseed](https://github.com/lazy-fortran/cseed) builds it with `make lua`. The Lua here needs no C.
 
-Lua is small, but its values have no fixed type, so even L1 needs tables, texts and memory at run time. A subset with numbers, texts and tables is enough for a compiler.
+## L1 and L2
 
-## Plan
+Both know whole numbers with 64 bits, `true` and `false`, texts as constants and arguments, arrays of numbers outside of functions, functions, `local`, `if`, `while`, `for` over numbers, `break` and `return`. Every other
+name is declared with `global`, as Lua 5.5 allows. There are no tables, closures or real numbers, and memory is never requested at run time. What is not listed is rejected.
 
-1. Choose the subset for L2: integers, texts, tables, functions, `local`, `if`, `while`, `for`. What is not listed is rejected.
-2. L2 in Lua, built first by the usual Lua.
-3. L1 in the Fortran of F0, for exactly the Lua of L2.
-4. The next files: closures, metatables, real numbers, `string.format` and patterns, coroutines, garbage collection.
-5. Compare with the [tests of Lua](https://www.lua.org/tests/).
+Every program for them is also a program for the usual Lua, with the few functions of [host.lua](host.lua) for bytes: `lua -l host FILE`.
 
-Open: a compiler to A2 or an interpreter, and the version of Lua.
+L2 finds the type of every name from its use and rejects a program in which a name has two types. L1 compares no types. Both check every index, division and shift while the program runs. The divisor has to be positive and a shift
+between 0 and 63, although Lua defines the other cases.
+
+## Run it
+
+```sh
+make -j4 test                 # for this computer: x86-64, ARM64 (aarch64) or RISC-V (riscv64)
+make -j4 test ARCH=riscv64    # for another processor, with qemu-user
+```
+
+The Makefile downloads fortseed at a fixed commit. It builds L1, L2 and L2 with itself. The test also runs L2 in the usual Lua 5.5, which has to write the same bytes. `tests/` holds programs, in `tests/l1/` those for L1, whose
+output comes from the usual Lua (`NAME.expected`), and programs that must be rejected or stopped.
 
 Rules that all languages share: [fortseed](https://github.com/lazy-fortran/fortseed#rules-for-all-of-them). MIT licence, as Lua itself.
 
