@@ -7,16 +7,19 @@ A Lua that builds itself from a few bytes, without C.
 | [fortseed](https://github.com/lazy-fortran/fortseed): seed, A1, A2, F0 | bytes, assembly | the Fortran of F0 | runs on three processors |
 | L1, [l1.f90](l1.f90) | Fortran of F0 | the Lua of `l2.lua` | runs, builds L2 |
 | L2, [l2.lua](l2.lua) | Lua, 1,250 lines | a subset of Lua, itself | runs, translates itself |
-| `lua`, the third step | the Lua of L2 | all of Lua 5.5 | in work |
+| `lua`, the third step | the Lua of L2 | all of Lua 5.5 | planned, see the [plan](docs/plan.md) |
 
 The usual Lua is written in C. [cseed](https://github.com/lazy-fortran/cseed) builds it with `make lua`. The Lua here needs no C.
 
 ## L1 and L2
 
 Both know whole numbers with 64 bits, `true` and `false`, texts as constants and arguments, arrays of numbers outside of functions, functions, `local`, `if`, `while`, `for` over numbers, `break` and `return`. Every other
-name is declared with `global`, as Lua 5.5 allows. There are no tables, closures or real numbers, and memory is never requested at run time. What is not listed is rejected.
+name is declared with `global`, as Lua 5.5 allows. There are no tables or closures. What is not listed is rejected.
 
-Every program for them is also a program for the usual Lua, with the few functions of [host.lua](host.lua) for bytes: `lua -l host FILE`.
+L2 also knows what the third step needs: `repeat`, functions with two results, tables of jumps, direct use of memory and calls through an address. [machine/](machine) adds real numbers, protected calls and separate stacks, and
+[linux/](linux) makes a translated program a program for Linux that needs neither the starter nor a linker.
+
+A program without these additions also runs in the usual Lua, with the few functions of [host.lua](host.lua) for bytes: `lua -l host FILE`.
 
 L2 finds the type of every name from its use and rejects a program in which a name has two types. L1 compares no types. Both check every index, division and shift while the program runs. The divisor has to be positive and a shift
 between 0 and 63, although Lua defines the other cases.
