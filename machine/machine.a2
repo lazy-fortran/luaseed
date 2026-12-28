@@ -1,0 +1,50 @@
+! What the third step needs from every processor. Arguments stand on the stack, the last one at 8 behind the return address.
+! Behind the table of operations, at t6 + 1f0, stands the innermost protected call: the stack in it, 0 if there is none
+
+:f_memory                       ! (bytes): address of zeroed memory
+stack_to t1
+load64 t0 t1 8
+load64 t2 t6 0
+load64 t2 t2 18
+call_address t2
+return
+
+:f_protect                      ! (function, argument): calls it. 0, or the number that throw got
+push t7
+stack_to t7
+load64 t0 t6 1f0
+push t0
+stack_to t0
+store64 t0 t6 1f0
+load64 t0 t7 10
+push t0
+load64 t1 t7 18
+call_address t1
+drop 8
+set t0 0
+:protect_end
+pop t1
+store64 t1 t6 1f0
+pop t7
+return
+
+:f_throw                        ! (number): goes back to the innermost protect
+stack_to t1
+load64 t0 t1 8
+load64 t1 t6 1f0
+stack_from t1
+jump protect_end
+
+:f_switch                       ! (place, stack): goes on in the other stack and leaves the present one at the place
+push t7
+load64 t0 t6 1f0
+push t0
+stack_to t0
+load64 t1 t0 20
+load64 t2 t0 18
+store64 t0 t1 0
+stack_from t2
+pop t0
+store64 t0 t6 1f0
+pop t7
+return

@@ -1,0 +1,41 @@
+! Head of a Linux program for this processor, and its system call
+7f "ELF" 02 01 01 00 00 00 00 00 00 00 00 00
+02 00 3e 00 01 00 00 00
+78 00 40 00 00 00 00 00         ! start
+40 00 00 00 00 00 00 00         ! place of the next table
+00 00 00 00 00 00 00 00
+00 00 00 00 40 00 38 00 01 00 00 00 00 00 00 00
+01 00 00 00 05 00 00 00         ! one part, which is read and run
+00 00 00 00 00 00 00 00
+00 00 40 00 00 00 00 00
+00 00 40 00 00 00 00 00
+>file_end
+00 00 00 00
+>memory_end
+00 00 00 00
+00 10 00 00 00 00 00 00
+jump linux_start
+
+:f_system                       ! (number, six arguments)
+48 8b 44 24 38                  ! rax = number, then rdi, rsi, rdx, r10, r8 and r9
+48 8b 7c 24 30
+48 8b 74 24 28
+48 8b 54 24 20
+4c 8b 54 24 18
+4c 8b 44 24 10
+4c 8b 4c 24 08
+0f 05
+49 89 c0                        ! t0 = rax
+return
+:number_read
+set t0 0
+return
+:number_write
+set t0 1
+return
+:number_memory
+set t0 9
+return
+:number_stop
+set t0 e7
+return

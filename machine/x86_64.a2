@@ -1,0 +1,50 @@
+! Real numbers with 64 bits. Arguments and results are their bits
+:f_real_add
+f2 0f 10 44 24 10               ! xmm0 = first argument
+f2 0f 58 44 24 08
+66 49 0f 7e c0                  ! t0 = xmm0
+return
+:f_real_subtract
+f2 0f 10 44 24 10
+f2 0f 5c 44 24 08
+66 49 0f 7e c0
+return
+:f_real_multiply
+f2 0f 10 44 24 10
+f2 0f 59 44 24 08
+66 49 0f 7e c0
+return
+:f_real_divide
+f2 0f 10 44 24 10
+f2 0f 5e 44 24 08
+66 49 0f 7e c0
+return
+:f_real_root
+f2 0f 51 44 24 08
+66 49 0f 7e c0
+return
+:f_real_less                    ! second above first, false if one is no number
+f2 0f 10 44 24 08
+66 0f 2e 44 24 10
+0f 97 c0
+44 0f b6 c0                     ! t0 = al
+return
+:f_real_less_equal
+f2 0f 10 44 24 08
+66 0f 2e 44 24 10
+0f 93 c0
+44 0f b6 c0
+return
+:f_real_equal
+f2 0f 10 44 24 10
+66 0f 2e 44 24 08
+0f 9b c0 0f 94 c1 20 c8         ! both are numbers and equal
+44 0f b6 c0
+return
+:f_real_of                      ! whole number
+f2 48 0f 2a 44 24 08
+66 49 0f 7e c0
+return
+:f_whole_of                     ! toward zero, only for numbers in the range
+f2 4c 0f 2c 44 24 08
+return

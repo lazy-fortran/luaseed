@@ -1,0 +1,54 @@
+! Real numbers with 64 bits. Arguments and results are their bits
+:f_real_add
+07 35 01 01
+87 35 81 00
+53 75 b5 02
+53 09 05 e2
+return
+:f_real_subtract
+07 35 01 01
+87 35 81 00
+53 75 b5 0a
+53 09 05 e2
+return
+:f_real_multiply
+07 35 01 01
+87 35 81 00
+53 75 b5 12
+53 09 05 e2
+return
+:f_real_divide
+07 35 01 01
+87 35 81 00
+53 75 b5 1a
+53 09 05 e2
+return
+:f_real_root
+87 35 81 00
+53 f5 05 5a
+53 09 05 e2
+return
+:f_real_less
+07 35 01 01
+87 35 81 00
+53 19 b5 a2
+return
+:f_real_less_equal
+07 35 01 01
+87 35 81 00
+53 09 b5 a2
+return
+:f_real_equal
+07 35 01 01
+87 35 81 00
+53 29 b5 a2
+return
+:f_real_of
+83 32 81 00
+53 f5 22 d2
+53 09 05 e2
+return
+:f_whole_of
+87 35 81 00
+53 99 25 c2
+return

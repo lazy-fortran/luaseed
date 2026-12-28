@@ -1,13 +1,17 @@
 -- L2: translates a small part of Lua 5.5 to A2. Written in this part.
 --
 -- In it there are whole numbers with 64 bits, true and false, texts as constants and arguments, arrays of numbers outside of functions,
--- functions, local, if, while, for over numbers, break and return. Every name outside of functions is declared with global. Everything
--- else is rejected. The types follow from the use: a name has one type everywhere. Every index, every division and every shift is
--- checked while the program runs. The divisor has to be positive and a shift less than 64.
+-- functions, local, if, while, repeat, for over numbers, break and return. Every name outside of functions is declared with global.
+-- Everything else is rejected. The types follow from the use: a name has one type everywhere. Every index, every division and every shift
+-- is checked while the program runs. The divisor has to be positive and a shift less than 64.
+--
+-- A name that is declared but has no function in the program belongs to the host, which adds it in A2 as f_NAME. load64(address),
+-- store64(address, number) and so on use the memory directly, without a check. address_of(f) is a number for call(number, arguments).
+-- A function may have two results, for local a, b = f() and a, b = f().
 --
 -- The translated program: t6 = variables outside of functions, t7 = frame of the present function, values in t0, the right side of an
 -- operator in t1. Every value takes 8 bytes. A text is the address of its length in 4 bytes and its characters. Arguments are pushed
--- from left to right.
+-- from left to right. A second result stands in t1.
 global get_byte, put_byte, put_error_byte, stop, byte, array
 
 global MAX_SOURCE <const> = 4000000
@@ -46,7 +50,16 @@ global W_FALSE <const> = 18
 global W_CONST <const> = 19
 global W_ARRAY <const> = 20
 global W_BYTE <const> = 21
-global W_GET_BYTE <const> = 22
+global W_REPEAT <const> = 22
+global W_UNTIL <const> = 23
+global W_LOAD8 <const> = 24
+global W_LOAD32 <const> = 25
+global W_LOAD64 <const> = 26
+global W_STORE8 <const> = 27
+global W_STORE32 <const> = 28
+global W_STORE64 <const> = 29
+global W_ADDRESS_OF <const> = 30
+global W_CALL <const> = 31
 
 -- Classes of names outside of functions
 global C_CONSTANT <const> = 1
@@ -61,30 +74,33 @@ global T_TEXT <const> = 3
 
 -- Instructions of A2
 global I_SET <const> = 1
-global I_ADDRESS <const> = 2
-global I_LOAD <const> = 3
-global I_LOAD32 <const> = 4
-global I_LOAD8 <const> = 5
-global I_STORE <const> = 6
-global I_ADD_NUMBER <const> = 7
-global I_COPY <const> = 8
-global I_ADD <const> = 9
-global I_SUBTRACT <const> = 10
-global I_MULTIPLY <const> = 11
-global I_AND <const> = 12
-global I_OR <const> = 13
-global I_XOR <const> = 14
-global I_LEFT <const> = 15
-global I_RIGHT <const> = 16
-global I_RIGHT_SIGNED <const> = 17
-global I_PUSH <const> = 18
-global I_POP <const> = 19
-global I_EQUAL <const> = 20
-global I_NOT_EQUAL <const> = 21
-global I_LESS <const> = 22
-global I_LESS_EQUAL <const> = 23
-global I_GREATER <const> = 24
-global I_GREATER_EQUAL <const> = 25
+global I_ADDRESS <const> = 2           -- of a text
+global I_PLACE <const> = 3             -- of a function
+global I_LOAD <const> = 4
+global I_LOAD32 <const> = 5
+global I_LOAD8 <const> = 6
+global I_STORE <const> = 7
+global I_STORE32 <const> = 8
+global I_STORE8 <const> = 9
+global I_ADD_NUMBER <const> = 10
+global I_COPY <const> = 11
+global I_ADD <const> = 12
+global I_SUBTRACT <const> = 13
+global I_MULTIPLY <const> = 14
+global I_AND <const> = 15
+global I_OR <const> = 16
+global I_XOR <const> = 17
+global I_LEFT <const> = 18
+global I_RIGHT <const> = 19
+global I_RIGHT_SIGNED <const> = 20
+global I_PUSH <const> = 21
+global I_POP <const> = 22
+global I_EQUAL <const> = 23
+global I_NOT_EQUAL <const> = 24
+global I_LESS <const> = 25
+global I_LESS_EQUAL <const> = 26
+global I_GREATER <const> = 27
+global I_GREATER_EQUAL <const> = 28
 
 global source = array(MAX_SOURCE)
 global length = 0
@@ -112,7 +128,8 @@ global size = array(MAX_NAMES)       -- elements of an array, or number of argum
 global type_of = array(MAX_NAMES)    -- of a variable or result. The types of the arguments of a function follow behind its result
 global frame_size = array(MAX_NAMES)
 global used_line = array(MAX_NAMES)  -- where the result of a function is used, 0 if nowhere
-global has_result = array(MAX_NAMES)
+global results = array(MAX_NAMES)    -- of a function, -1 as long as this is not known
+global is_declared = array(MAX_NAMES)
 global globals = 0
 
 global local_place = array(MAX_NAMES)
@@ -130,6 +147,7 @@ global compared_type = array(MAX_NAMES)
 global compared_line = array(MAX_NAMES)
 
 global labels = 0
+global is_put = array(MAX_SLOTS)
 global next_label = array(MAX_SLOTS) -- another label at the same place
 global line_checked = array(MAX_LINES)
 
@@ -139,7 +157,7 @@ global a_of = array(WINDOW)
 global b_of = array(WINDOW)
 global n_of = array(WINDOW)
 
-global expression, statements
+global expression, statement, statements
 
 -- ====== Errors ======
 
@@ -209,6 +227,8 @@ global function out_operation(op)
     out("set")
   elseif op == I_ADDRESS then
     out("address")
+  elseif op == I_PLACE then
+    out("address")
   elseif op == I_LOAD then
     out("load64")
   elseif op == I_LOAD32 then
@@ -217,6 +237,10 @@ global function out_operation(op)
     out("load8")
   elseif op == I_STORE then
     out("store64")
+  elseif op == I_STORE32 then
+    out("store32")
+  elseif op == I_STORE8 then
+    out("store8")
   elseif op == I_ADD_NUMBER then
     out("add_number")
   elseif op == I_COPY then
@@ -266,13 +290,16 @@ global function out_instruction(i)
   out_operation(op)
   out(" t")
   out_digit(a_of[i])
-  if op >= I_LOAD and op <= I_STORE or op >= I_COPY and op <= I_RIGHT_SIGNED then
+  if op >= I_LOAD and op <= I_STORE8 or op >= I_COPY and op <= I_RIGHT_SIGNED then
     out(" t")
     out_digit(b_of[i])
   end
   if op == I_ADDRESS then
     out(" d")
     out_hex(n_of[i], 1)
+  elseif op == I_PLACE then
+    out_name(" f_", n_of[i])
+    return
   elseif op == I_SET then
     out(" ")
     out_hex(n_of[i], 1)
@@ -328,7 +355,7 @@ global function last_is_simple()
   if waiting < 2 then return false end
   local op = op_of[waiting]
   if op_of[waiting - 1] ~= I_PUSH or a_of[waiting] ~= 0 then return false end
-  return op == I_SET or op == I_ADDRESS or op == I_LOAD and b_of[waiting] >= 6
+  return op == I_SET or op == I_ADDRESS or op == I_PLACE or op == I_LOAD and b_of[waiting] >= 6
 end
 
 global function take_left()
@@ -364,6 +391,7 @@ global function put_label(label)               -- and those that belong to the s
   flush()
   while label ~= 0 do
     out_label(":l", label)
+    is_put[label] = 1
     label = next_label[label]
   end
 end
@@ -400,6 +428,8 @@ global function jump_if_false(label)
     jump("jump_less_equal t0 t1 l", label)
   elseif op == I_GREATER_EQUAL then
     jump("jump_less t0 t1 l", label)
+  elseif op == I_SET and n_of[waiting] ~= 0 then
+    waiting = waiting - 1                      -- while true
   else
     jump("jump_is t0 0 l", label)
   end
@@ -611,7 +641,7 @@ global function expect(symbol)
 end
 
 global function take_name()                    -- a name that is no word of the language
-  if kind ~= K_NAME or value <= W_BYTE then fail("name expected") end
+  if kind ~= K_NAME or value <= W_CALL then fail("name expected") end
   local name = value
   next_token()
   return name
@@ -662,23 +692,82 @@ global function value_of(wanted)
   unite(expression(1), wanted)
 end
 
-global function arguments(name)                -- of a call
-  if local_place[name] ~= 0 or class[name] ~= C_FUNCTION then fail("no function") end
+global function argument_list(least, its_type)  -- behind (, pushes them. their number. their types follow behind its_type, 0 for numbers
   local count = 0
-  expect(byte "(")
   local more = not take(byte ")")
   while more do
     count = count + 1
-    if count > size[name] then fail("too many arguments") end
-    value_of(type_of[name] + count)
+    if least >= 0 and count > least then fail("too many arguments") end
+    if its_type == 0 then
+      value_of(T_NUMBER)
+    else
+      value_of(its_type + count)
+    end
     instruction(I_PUSH, 0, 0, 0)
     more = not take(byte ")")
     if more then expect(byte ",") end
   end
-  if count < size[name] then fail("argument missing") end
+  if count < least then fail("argument missing") end
   flush()
+  return count
+end
+
+global function arguments(name)                -- of a call
+  if class[name] == 0 and is_declared[name] == 1 then
+    class[name] = C_FUNCTION                   -- of the host
+    size[name] = -1
+    results[name] = 1
+    type_of[name] = T_NUMBER
+  end
+  if local_place[name] ~= 0 or class[name] ~= C_FUNCTION then fail("no function") end
+  expect(byte "(")
+  if place[name] == 0 then
+    size[name] = argument_list(size[name], 0)
+  else
+    argument_list(size[name], type_of[name])
+  end
   out_name("call f_", name)
-  if count > 0 then out_label("drop ", 8 * count) end
+  if size[name] > 0 then out_label("drop ", 8 * size[name]) end
+end
+
+global function call_of_address()              -- behind call
+  expect(byte "(")
+  value_of(T_NUMBER)
+  instruction(I_PUSH, 0, 0, 0)
+  local count = 0
+  if take(byte ",") then
+    count = argument_list(-1, 0)
+  else
+    expect(byte ")")
+    flush()
+  end
+  out_label("stack_to t1\nload64 t0 t1 ", 8 * count)
+  out_label("call_address t0\ndrop ", 8 * count + 8)
+end
+
+global function distance()                     -- a number that was just added to an address
+  if waiting == 0 or op_of[waiting] ~= I_ADD_NUMBER then return 0 end
+  waiting = waiting - 1
+  return n_of[waiting + 1]
+end
+
+global function read_memory(word)                     -- behind load8, load32 or load64
+  expect(byte "(")
+  value_of(T_NUMBER)
+  expect(byte ")")
+  instruction(I_LOAD8 - (word - W_LOAD8), 0, 0, distance())
+end
+
+global function write_memory(word)
+  expect(byte "(")
+  value_of(T_NUMBER)
+  local n = distance()
+  instruction(I_PUSH, 0, 0, 0)
+  expect(byte ",")
+  value_of(T_NUMBER)
+  expect(byte ")")
+  take_address()
+  instruction(I_STORE8 - (word - W_STORE8), 0, 1, n)
 end
 
 global function byte_of_text()                 -- byte "c" or byte(text, i)
@@ -720,6 +809,7 @@ end
 global function named(name)                    -- a call, an element, a variable or a constant
   if kind == byte "(" then
     arguments(name)
+    if results[name] == 2 then fail("two results where one is expected") end
     if used_line[name] == 0 then used_line[name] = line end
     return type_of[name]
   end
@@ -760,6 +850,18 @@ global function primary()
     its_type = T_TRUTH
   elseif take_word(W_BYTE) then
     byte_of_text()
+  elseif is_word(W_LOAD8) or is_word(W_LOAD32) or is_word(W_LOAD64) then
+    local word = value
+    next_token()
+    read_memory(word)
+  elseif take_word(W_CALL) then
+    call_of_address()
+  elseif take_word(W_ADDRESS_OF) then
+    expect(byte "(")
+    local name = take_name()
+    if class[name] ~= C_FUNCTION then fail("no function") end
+    instruction(I_PLACE, 0, 0, name)
+    expect(byte ")")
   else
     its_type = named(take_name())
   end
@@ -965,7 +1067,7 @@ global function condition(otherwise)           -- jumps if it is false
 end
 
 global function is_end()                       -- of the statements of a block
-  return is_word(W_END) or is_word(W_ELSE) or is_word(W_ELSEIF) or kind == K_END
+  return is_word(W_END) or is_word(W_ELSE) or is_word(W_ELSEIF) or is_word(W_UNTIL) or kind == K_END
 end
 
 global function new_local(name, its_place, its_type)
@@ -988,7 +1090,85 @@ global function new_place()
   return -frame
 end
 
+global function case()                         -- true if NAME == constant then stands here, for a local name
+  if kind ~= K_NAME or local_place[value] == 0 then return false end
+  if token_kind[token + 1] ~= byte "=" + 256 * byte "=" then return false end
+  if not (token_kind[token + 3] == K_NAME and token_value[token + 3] == W_THEN) then return false end
+  if token_kind[token + 2] == K_NUMBER then return true end
+  return token_kind[token + 2] == K_NAME and local_place[token_value[token + 2]] == 0 and class[token_value[token + 2]] == C_CONSTANT
+end
+
+global function case_value()
+  local n = token_value[token + 2]
+  if token_kind[token + 2] == K_NAME then n = place[n] end
+  return n
+end
+
+global function next_branch()                  -- goes behind the elseif that belongs to this branch. false if there is none
+  local depth = 1
+  while depth > 0 do
+    if is_word(W_IF) or is_word(W_DO) then depth = depth + 1 end
+    if is_word(W_END) then depth = depth - 1 end
+    if depth == 1 and (is_word(W_ELSEIF) or is_word(W_ELSE)) then depth = 0 end
+    if kind == K_END then fail("end missing") end
+    next_token()
+  end
+  return token_value[token - 1] == W_ELSEIF
+end
+
+-- Many branches that compare the same name with constants become a table of distances. The result is false if this is another statement
+global function cases()
+  local first = token
+  local name = value
+  local count = 0
+  local least = 0
+  local most = 0
+  local more = case()
+  while more do
+    local n = case_value()
+    if count == 0 or n < least then least = n end
+    if count == 0 or n > most then most = n end
+    count = count + 1
+    more = next_branch()
+    if more and not (case() and value == name) then count = -1000000 end
+  end
+  go_to(first)
+  if count < 5 or most - least > 4 * count then return false end
+  local behind = new_label()
+  local other = labels + 1
+  for i = least, most + 1 do new_label() end
+  local label = other + 1 - least              -- of the value 0
+  instruction(I_LOAD, 0, 7, local_place[name])
+  add_number(-least)
+  flush()
+  out("jump_outside_number t0 ")
+  out_hex(most - least + 1, 1)
+  out_label(" l", other)
+  out_label("set t1 2\nshift_left t0 t1\naddress t1 t", other)
+  out("add t0 t1\nload32 t1 t0 0\nadd t0 t1\nadd_number t0 4\njump_address t0\n")
+  out_label(":t", other)
+  for i = least, most do out_label(">l", label + i) end
+  more = true
+  while more do
+    if is_put[label + case_value()] == 1 then fail("value used twice") end
+    put_label(label + case_value())
+    go_to(token + 4)
+    statements()
+    jump("jump l", behind)
+    more = take_word(W_ELSEIF)
+  end
+  for i = least, most do
+    if is_put[label + i] == 0 then put_label(label + i) end
+  end
+  put_label(other)
+  if take_word(W_ELSE) then statements() end
+  expect_word(W_END)
+  put_label(behind)
+  return true
+end
+
 global function if_statement()                 -- behind if
+  if cases() then return end
   local behind = new_label()
   local more = true
   while more do
@@ -1022,6 +1202,24 @@ global function while_statement()
   loop_body(behind)
   jump("jump l", top)
   put_label(behind)
+end
+
+global function repeat_statement()
+  local count = locals
+  local outer = break_label
+  local top = new_label()
+  break_label = new_label()
+  put_label(top)
+  while not is_end() do statement() end
+  expect_word(W_UNTIL)
+  local again = new_label()
+  condition(again)
+  jump("jump l", break_label)
+  put_label(again)
+  jump("jump l", top)
+  put_label(break_label)
+  break_label = outer
+  leave_scope(count)
 end
 
 global function for_statement()                -- i = first, last or i = first, last, -1
@@ -1063,14 +1261,42 @@ global function for_statement()                -- i = first, last or i = first, 
   leave_scope(count)
 end
 
+global function call_with_two()                -- the name of a function whose two results are in t0 and t1
+  local name = take_name()
+  arguments(name)
+  if results[name] ~= 2 then fail("two results expected") end
+  return name
+end
+
 global function local_statement()
   local name = take_name()
-  expect(byte "=")
-  local its_type = expression(1)
-  if known(its_type) == T_TEXT then fail("a text is a constant or an argument") end
-  local its_place = new_place()
-  instruction(I_STORE, 0, 7, its_place)
-  new_local(name, its_place, its_type)
+  if take(byte ",") then
+    local second = take_name()
+    expect(byte "=")
+    local called = call_with_two()
+    local its_place = new_place()
+    instruction(I_STORE, 0, 7, its_place)
+    instruction(I_STORE, 1, 7, new_place())
+    new_local(name, its_place, type_of[called])
+    new_local(second, its_place - 8, type_of[called] + size[called] + 1)
+  else
+    expect(byte "=")
+    local its_type = expression(1)
+    local its_place = new_place()
+    instruction(I_STORE, 0, 7, its_place)
+    new_local(name, its_place, its_type)
+  end
+end
+
+global function set_variable(name, register, its_type)
+  if local_place[name] ~= 0 then
+    unite(its_type, local_type[name])
+    instruction(I_STORE, register, 7, local_place[name])
+  else
+    if class[name] ~= C_VARIABLE then fail("no variable") end
+    unite(its_type, type_of[name])
+    instruction(I_STORE, register, 6, place[name])
+  end
 end
 
 global function assignment(name)
@@ -1081,16 +1307,15 @@ global function assignment(name)
     value_of(T_NUMBER)
     take_address()
     instruction(I_STORE, 0, 1, distance)
+  elseif take(byte ",") then
+    local second = take_name()
+    expect(byte "=")
+    local called = call_with_two()
+    set_variable(name, 0, type_of[called])
+    set_variable(second, 1, type_of[called] + size[called] + 1)
   else
     expect(byte "=")
-    if local_place[name] ~= 0 then
-      value_of(local_type[name])
-      instruction(I_STORE, 0, 7, local_place[name])
-    else
-      if class[name] ~= C_VARIABLE then fail("no variable") end
-      value_of(type_of[name])
-      instruction(I_STORE, 0, 6, place[name])
-    end
+    set_variable(name, 0, expression(1))
   end
 end
 
@@ -1099,25 +1324,32 @@ global function leave()                        -- the present function
 end
 
 global function return_statement()
-  if is_end() then
-    if has_result[present] == 2 then fail("result missing") end
-    has_result[present] = 1
-  else
-    if has_result[present] == 1 then fail("return without a result stands before") end
-    has_result[present] = 2
+  local count = 0
+  if not is_end() then
     value_of(type_of[present])
+    count = 1
+    if take(byte ",") then
+      instruction(I_PUSH, 0, 0, 0)
+      value_of(type_of[present] + size[present] + 1)
+      take_left()
+      count = 2
+    end
   end
+  if results[present] < 0 then results[present] = count end
+  if results[present] ~= count then fail("another number of results than before") end
   leave()
   if not is_end() then fail("return is the last statement of a block") end
 end
 
-global function statement()
+function statement()
   if take_word(W_IF) then
     if_statement()
   elseif take_word(W_WHILE) then
     while_statement()
   elseif take_word(W_FOR) then
     for_statement()
+  elseif take_word(W_REPEAT) then
+    repeat_statement()
   elseif take_word(W_LOCAL) then
     local_statement()
   elseif take_word(W_BREAK) then
@@ -1125,6 +1357,12 @@ global function statement()
     jump("jump l", break_label)
   elseif take_word(W_RETURN) then
     return_statement()
+  elseif take_word(W_CALL) then
+    call_of_address()
+  elseif is_word(W_STORE8) or is_word(W_STORE32) or is_word(W_STORE64) then
+    local word = value
+    next_token()
+    write_memory(word)
   else
     local name = take_name()
     if kind == byte "(" then
@@ -1163,21 +1401,23 @@ global function new_variable(name, its_type, elements)
   if globals > 2000000000 then fail("too many bytes of variables") end
 end
 
-global function take_name_or_host()            -- the first line also declares byte and array
-  if take_word(W_BYTE) then return W_BYTE end
-  if take_word(W_ARRAY) then return W_ARRAY end
-  return take_name()
+global function take_declared()                -- the first lines also declare the functions that L2 knows, such as byte
+  if kind ~= K_NAME or value < W_ARRAY or value == W_REPEAT or value == W_UNTIL then fail("name expected") end
+  local name = value
+  next_token()
+  is_declared[name] = 1
+  return name
 end
 
 global function global_names()                 -- name <const> = 5, name = 0, name = false, name = array(5), or names of functions that follow
-  local name = take_name_or_host()
+  local name = take_declared()
   if take(byte "<") then
     expect_word(W_CONST)
     expect(byte ">")
     expect(byte "=")
     new_global(name, C_CONSTANT, constant())
   elseif not take(byte "=") then
-    while take(byte ",") do take_name_or_host() end
+    while take(byte ",") do take_declared() end
   elseif take_word(W_ARRAY) then
     expect(byte "(")
     local elements = constant()
@@ -1190,15 +1430,6 @@ global function global_names()                 -- name <const> = 5, name = 0, na
     if constant() ~= 0 then fail("variables begin with 0 or false") end
     new_variable(name, T_NUMBER, 0)
   end
-end
-
-global function host_function(name, count, result)
-  new_global(name, C_FUNCTION, 0)
-  size[name] = count
-  has_result[name] = result
-  type_of[name] = new_type()
-  unite(type_of[name], T_NUMBER)
-  if count > 0 then unite(new_type(), T_NUMBER) end
 end
 
 global function function_head()                -- goes on behind the body, which is translated later
@@ -1214,11 +1445,19 @@ global function function_head()                -- goes on behind the body, which
     more = not take(byte ")")
     if more then expect(byte ",") end
   end
+  new_type()                                   -- of a second result
+  results[name] = -1
   local depth = 1
+  local nested = 1                             -- in how many brackets. 0 only behind return
   while depth > 0 do
+    if is_word(W_RETURN) then nested = 0 end
+    if is_word(W_END) or is_word(W_ELSE) or is_word(W_ELSEIF) or is_word(W_UNTIL) then nested = 1 end
+    if kind == byte "(" or kind == byte "[" then nested = nested + 1 end
+    if kind == byte ")" or kind == byte "]" then nested = nested - 1 end
+    if kind == byte "," and nested == 0 then results[name] = 2 end
     if is_word(W_IF) or is_word(W_DO) then depth = depth + 1 end
     if is_word(W_END) then depth = depth - 1 end
-    if is_word(W_LOCAL) then frame_size[name] = frame_size[name] + 8 end
+    if is_word(W_LOCAL) then frame_size[name] = frame_size[name] + 16 end
     if is_word(W_FOR) then frame_size[name] = frame_size[name] + 16 end
     if is_word(W_FUNCTION) or is_word(W_GLOBAL) or kind == K_END then fail("end missing") end
     next_token()
@@ -1241,9 +1480,10 @@ global function function_body(name)
   text_line("push t7\nstack_to t7")
   if frame_size[name] > 0 then out_label("reserve ", frame_size[name]) end
   statements()
-  if has_result[name] == 2 then
+  if results[name] > 0 then
     check("jump c")                            -- the end without a result
   else
+    results[name] = 0
     leave()
   end
   leave_scope(0)
@@ -1302,7 +1542,7 @@ global function main()
   slots = T_TEXT
   globals = 512                                -- table of operations and memory of the runtime
   enter_words("global function local if then elseif else while for do break return end and or not ")
-  enter_words("true false const array byte get_byte put_byte put_error_byte stop ")
+  enter_words("true false const array byte repeat until load8 load32 load64 store8 store32 store64 address_of call ")
   at = length + 1
   local c = get_byte()
   while c >= 0 do
@@ -1313,14 +1553,12 @@ global function main()
   source[length + 2] = -1
   read_tokens()
   go_to(1)
-  host_function(W_GET_BYTE, 0, 2)
-  for i = 1, 3 do host_function(W_GET_BYTE + i, 1, 1) end
   declarations()
   for name = 1, names do                       -- now all functions are known
     if class[name] == C_FUNCTION and place[name] ~= 0 then function_body(name) end
   end
   for name = 1, names do
-    if used_line[name] ~= 0 and has_result[name] ~= 2 then
+    if used_line[name] ~= 0 and results[name] == 0 then
       line = used_line[name]
       fail("this function has no result")
     end

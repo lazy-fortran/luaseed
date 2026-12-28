@@ -1,0 +1,5 @@
+! The distances in the head count from their own place, 64 and 6c behind the begin of the file. These bytes make up for it
+zeros 64
+:file_end
+zeros 8
+:memory_end

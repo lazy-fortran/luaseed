@@ -20,3 +20,4 @@ build/fortseed-$(FORTSEED_COMMIT)/stage.mk:
 build/host: l2.lua host.lua
 	$(LUA) -v | grep -q '^Lua 5.5'
 	printf '#!/bin/sh\nexec $(LUA) -l host l2.lua\n' > $@.new && chmod +x $@.new && mv $@.new $@
+include l3.mk
