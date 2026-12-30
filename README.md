@@ -9,7 +9,7 @@ A Lua that builds itself from a few bytes, without C.
 | L2, [l2.lua](l2.lua) | Lua, 1,250 lines | a subset of Lua, itself | runs, translates itself |
 | `lua`, the third step | the Lua of L2 | all of Lua 5.5 | planned, see the [plan](docs/plan.md) |
 
-The usual Lua is written in C. [cseed](https://github.com/lazy-fortran/cseed) builds it with `make lua`. The Lua here needs no C.
+The usual Lua is written in C. [cseed](https://github.com/lazy-fortran/cseed) builds it with `sh bootstrap.sh lua`. The Lua here needs no C.
 
 ## L1 and L2
 
@@ -27,12 +27,13 @@ between 0 and 63, although Lua defines the other cases.
 ## Run it
 
 ```sh
-make -j4 test                 # for this computer: x86-64, ARM64 (aarch64) or RISC-V (riscv64)
-make -j4 test ARCH=riscv64    # for another processor, with qemu-user
+sh bootstrap.sh            # L1 and L2 for this computer: x86-64, ARM64 (aarch64) or RISC-V (riscv64), into build/x86_64
+sh bootstrap.sh riscv64    # for another processor, with qemu-user
+fo test                    # tests this processor and all others that qemu-user runs here
 ```
 
-The Makefile downloads fortseed at a fixed commit. It builds L1, L2 and L2 with itself. The test also runs L2 in the usual Lua 5.5, which has to write the same bytes. `tests/` holds programs, in `tests/l1/` those for L1, whose
-output comes from the usual Lua (`NAME.expected`), and programs that must be rejected or stopped.
+`bootstrap.sh` downloads fortseed at the commit in `fpm.toml`. It builds L1, L2 and L2 with itself. The test also runs L2 in the usual Lua 5.5, which has to write the same bytes. `tests/` holds programs, in `tests/l1/` those for L1, whose
+output comes from the usual Lua (`NAME.expected`), and programs that must be rejected or stopped. The tests are written in Fortran and run with [fo](https://github.com/lazy-fortran/fo) or fpm.
 
 Rules that all languages share: [fortseed](https://github.com/lazy-fortran/fortseed#rules-for-all-of-them). MIT licence, as Lua itself.
 
