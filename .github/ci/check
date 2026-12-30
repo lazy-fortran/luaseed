@@ -1,0 +1,9 @@
+#!/bin/sh
+# The usual Lua 5.5, for the comparison. Debian has older ones only
+set -eu
+lua=$TMPDIR/lua-5.5.1
+curl -fsSL -o "$lua.tar.gz" https://www.lua.org/ftp/lua-5.5.1.tar.gz
+echo "1c4b4068d67061f2a2231ad2b5422e77acea1487ea9890f6320af614f4373dce  $lua.tar.gz" | sha256sum -c
+tar -xzf "$lua.tar.gz" -C "$TMPDIR"
+make -s -C "$lua" linux
+LUA=$lua/src/lua fo test
